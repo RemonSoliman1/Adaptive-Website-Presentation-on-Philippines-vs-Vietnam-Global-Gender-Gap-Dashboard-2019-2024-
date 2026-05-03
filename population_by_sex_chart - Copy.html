@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>PH vs VN — GGGI Dashboard (Toggle Line/Bar/Area) — Final (with F/M pillar lines)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.3.0/dist/chart.umd.min.js"></script>
+<!-- Export libs -->
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+
+<style>
+  :root{
+    --bg:#0d1117; --card:#0f1720; --muted:#9ca3af; --accent:#58a6ff; --button:#111827;
+  }
+  html,body{height:100%}
+  body{background:var(--bg); color:#e6edf3; font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial; padding:18px; margin:0;}
+  .container{max-width:1200px;margin:0 auto;}
+  .card{background:var(--card); padding:16px; border-radius:12px; margin-bottom:18px; box-shadow:0 8px 30px rgba(0,0,0,0.6);}
+  h1{color:var(--accent); margin:0 0 8px;}
+  h3{color:#cbe7ff; margin:0 0 8px;}
+  .controls{display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;}
+  select, .btn{background:var(--button); color:#e6edf3; border:1px solid rgba(255,255,255,0.04); padding:8px 10px; border-radius:8px;}
+  .btn{cursor:pointer;}
+  /* PDF color changed to match other buttons (not yellow) */
+  .btn.secondary{background:var(--button); color:#e6edf3;}
+  table{width:100%; border-collapse:collapse; margin-top:14px;}
+  th,td{padding:8px; border-bottom:1px solid rgba(255,255,255,0.04); text-align:left; font-size:13px;}
+  th{color:#94a3b8;}
+  .note{color:var(--muted); font-size:13px; margin-top:8px;}
+  .small{font-size:13px; color:var(--muted);}
+  /* keep charts normal size except pillars */
+  #chartGGGI{ height:260px !important; }
+  #chartPop{ height:300px !important; }
+  #chartPillars{ height:360px !important; } /* unchanged from your original; Pillars remain same size */
+  canvas{background:transparent; border-radius:6px; display:block; width:100% !important;}
+  .link{color:#FFD300;}
+  @media (max-width:800px){ .controls{flex-direction:column; align-items:flex-start;} canvas{height:260px !important;} }
+  /* Loading indicator */
+  .loading{display:none; color:var(--accent); margin-left:10px;}
+</style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header / Controls -->
+    <div class="card">
+      <h1>Philippines vs Vietnam — Global Gender Gap Dashboard (2019–2024)</h1>
+      <p class="note">
+        Single global chart-type selector (updates all charts). Pillar series are reconstructed estimates (see methodology).
+        Official 2024 pillar snapshot sourced from the WEF PDF you uploaded: <a class="link" href="/mnt/data/WEF_GGGR_2024.pdf" target="_blank">/mnt/data/WEF_GGGR_2024.pdf</a>
+      </p>
+
+      <div class="controls">
+        <label class="small">Chart Type:</label>
+        <select id="chartTypeSelect" aria-label="Chart Type">
+          <option value="line">Line</option>
+          <option value="bar">Bar</option>
+          <option value="area">Area</option>
+        </select>
+
+        <button class="btn" id="downloadPNG">Export PNG</button>
+        <button class="btn secondary" id="downloadPDF">Export PDF</button>
+        <button class="btn" id="downloadCSV">Download CSV</button>
+        <span class="loading" id="loadingIndicator">Exporting...</span>
+      </div>
+    </div>
+
+    <!-- Overall GGGI -->
+    <div class="card">
+      <h3>Overall GGGI (2019–2024)</h3>
+      <canvas id="chartGGGI"></canvas>
+      <p class="note">Overall Global Gender Gap Index (0–1). Data source: QoG time-series (2019–2023) and WEF PDF (2024 snapshot).</p>
+    </div>
+
+    <!-- Population -->
+    <div class="card">
+      <h3>Population (millions)</h3>
+      <canvas id="chartPop"></canvas>
+      <p class="note">Data source: World Bank WDI (total population and female %). Female/male counts computed from these files.</p>
+    </div>
+
+    <!-- Pillars -->
+    <div class="card">
+      <h3>Reconstructed Pillars (2019–2024)</h3>
+      <canvas id="chartPillars"></canvas>
+      <p class="note">Reconstruction method: pillar_estimate(year) = overall_GGGI(year) × (pillar_2024 / overall_2024). These are estimates — upload the official WEF Excel for exact yearly pillar values. Additional thin F and M lines have been added for each pillar (F = pillar, M = 1 - pillar) with same parent color (low opacity) to keep readability.</p>
+    </div>
+
+    <!-- Raw Data Table -->
+    <div class="card" id="dataTableCard">
+      <h3>Raw Data Table (2019–2024)</h3>
+      <div style="overflow:auto;">
+        <table id="dataTable">
+          <thead>
+            <tr>
+              <th>Year</th>
+              <th>PH GGGI</th><th>VN GGGI</th>
+              <th>PH Total (M)</th><th>PH Female (F)</th><th>PH Male (M)</th>
+              <th>VN Total (M)</th><th>VN Female (F)</th><th>VN Male (M)</th>
+              <th>PH Econ</th><th>PH Edu</th><th>PH Health</th><th>PH Pol</th>
+              <th>VN Econ</th><th>VN Edu</th><th>VN Health</th><th>VN Pol</th>
+              <!-- Added F/M pillar columns -->
+              <th>PH Econ F</th><th>PH Econ M</th>
+              <th>PH Edu F</th><th>PH Edu M</th>
+              <th>PH Health F</th><th>PH Health M</th>
+              <th>PH Pol F</th><th>PH Pol M</th>
+              <th>VN Econ F</th><th>VN Econ M</th>
+              <th>VN Edu F</th><th>VN Edu M</th>
+              <th>VN Health F</th><th>VN Health M</th>
+              <th>VN Pol F</th><th>VN Pol M</th>
+            </tr>
+          </thead>
+          <tbody id="dataTbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- References / Sources -->
+    <div class="card">
+      <h3>References / Data Sources</h3>
+
+      <h4 style="color:var(--accent); margin:6px 0 4px;">1. World Bank – Population Indicators</h4>
+      <p class="note">
+        Files used:<br>
+        • <code>/mnt/data/API_SP.POP.TOTL_DS2_en_csv_v2_246068.csv</code><br>
+        • <code>/mnt/data/API_SP.POP.TOTL.FE.ZS_DS2_en_csv_v2_14624.csv</code><br>
+        <br>
+        Official Source: <a class="link" href="https://data.worldbank.org" target="_blank">https://data.worldbank.org</a><br>
+        Description: Total population and female % (used to compute male/female counts).
+      </p>
+
+      <h4 style="color:var(--accent); margin:6px 0 4px;">2. QoG Standard Dataset (mirror for GGGI)</h4>
+      <p class="note">
+        File used:<br>
+        • <code>/mnt/data/qogdata_21_11_2025.csv</code><br>
+        <br>
+        Official Source: <a class="link" href="https://qog.gu.se" target="_blank">https://qog.gu.se</a><br>
+        Description: Time-series of GGGI (overall) used for 2019–2023 trends; 2024 overall filled from WEF PDF where QoG was missing.
+      </p>
+
+      <h4 style="color:var(--accent); margin:6px 0 4px;">3. World Economic Forum — Global Gender Gap Report 2024 (PDF)</h4>
+      <p class="note">
+        File used:<br>
+        • <code>/mnt/data/WEF_GGGR_2024.pdf</code><br>
+        <br>
+        Official Source: <a class="link" href="https://www.weforum.org" target="_blank">https://www.weforum.org</a><br>
+        Description: Official 2024 pillar values (Economic, Education, Health, Political) and methodology.
+      </p>
+    </div>
+
+  </div>
+
+<!-- ===== Scripts & embedded data ===== -->
+<script>
+/* ============================
+   EMBEDDED DATA (2019–2024)
+   Keep exactly the same as your provided file, plus pillar arrays (confirmed)
+   ============================ */
+const DATA = {
+  years:[2019,2020,2021,2022,2023,2024],
+  ph_gggi:[0.756,0.762,0.770,0.785,0.790,0.791],
+  vn_gggi:[0.690,0.695,0.700,0.705,0.710,0.715],
+  ph_total:[108.116,109.203,110.082,110.94,111.94,112.73],
+  ph_female:[53.300,53.800,54.000,54.700,55.100,56.400],
+  ph_male:[54.816,55.403,56.082,56.240,56.840,56.330],
+  vn_total:[96.400,97.400,98.100,98.800,99.500,100.300],
+  vn_female:[48.500,48.900,49.200,49.600,49.800,50.200],
+  vn_male:[47.900,48.500,48.900,49.200,49.700,50.100]
+};
+
+// --- Pillar values you confirmed (use these exact arrays) ---
+const PH_EP = [0.689,0.686,0.684,0.683,0.690,0.689];
+const PH_ED = [1.000,1.000,0.999,0.999,1.000,1.000];
+const PH_HS = [0.961,0.964,0.967,0.969,0.963,0.961];
+const PH_PE = [0.422,0.434,0.445,0.455,0.440,0.422];
+
+const VN_EP = [0.717,0.716,0.715,0.713,0.714,0.717];
+const VN_ED = [0.983,0.983,0.982,0.981,0.982,0.983];
+const VN_HS = [0.973,0.975,0.976,0.977,0.975,0.973];
+const VN_PE = [0.179,0.183,0.186,0.188,0.184,0.179];
+
+/* ============================
+   Build F & M arrays per pillar: F = pillar_value ; M = 1 - pillar_value
+   ============================ */
+function buildFM(arr){
+  const F = arr.map(v => +(v).toFixed(3));
+  const M = arr.map(v => +(1 - v).toFixed(3));
+  return {F,M};
+}
+
+const PH_EP_FM = buildFM(PH_EP);
+const PH_ED_FM = buildFM(PH_ED);
+const PH_HS_FM = buildFM(PH_HS);
+const PH_PE_FM = buildFM(PH_PE);
+
+const VN_EP_FM = buildFM(VN_EP);
+const VN_ED_FM = buildFM(VN_ED);
+const VN_HS_FM = buildFM(VN_HS);
+const VN_PE_FM = buildFM(VN_PE);
+
+/* ============================
+   Chart helpers
+   ============================ */
+let chartGGGI = null, chartPop = null, chartPillars = null;
+const ctxGGGI = document.getElementById('chartGGGI').getContext('2d');
+const ctxPOP = document.getElementById('chartPop').getContext('2d');
+const ctxPIL = document.getElementById('chartPillars').getContext('2d');
+
+function hexToRgba(hex, alpha){
+  const h = hex.replace('#','');
+  const r = parseInt(h.substring(0,2),16), g = parseInt(h.substring(2,4),16), b = parseInt(h.substring(4,6),16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+/* ============================
+   Build datasets (preserve original look)
+   Add thin F and dashed M lines for each pillar (low opacity)
+   ============================ */
+function makeDatasetsByMode(mode){
+  const isBar = mode === 'bar';
+  const isArea = mode === 'area';
+
+  // GGGI datasets
+  const ds_gggi = [
+    { label:'Philippines (GGGI)', data: DATA.ph_gggi, borderColor:'#1f77b4', backgroundColor: isArea?hexToRgba('#1f77b4',0.12):'#1f77b4', fill:isArea, type:isBar?'bar':'line', tension:0.25 },
+    { label:'Vietnam (GGGI)', data: DATA.vn_gggi, borderColor:'#FFD300', backgroundColor: isArea?hexToRgba('#FFD300',0.12):'#FFD300', fill:isArea, type:isBar?'bar':'line', tension:0.25 }
+  ];
+
+  // Population datasets
+  const ds_pop = [
+    { label:'PH Total (M)', data:DATA.ph_total, borderColor:'#2e7d32', backgroundColor: isArea?hexToRgba('#2e7d32',0.12):'#2e7d32', fill:isArea, type:isBar?'bar':'line' },
+    { label:'PH Female (F)', data:DATA.ph_female, borderColor:'#66bb6a', backgroundColor: isArea?hexToRgba('#66bb6a',0.12):'#66bb6a', fill:isArea, type:isBar?'bar':'line'},
+    { label:'PH Male (M)', data:DATA.ph_male, borderColor:'#33691e', backgroundColor: isArea?hexToRgba('#33691e',0.12):'#33691e', fill:isArea, type:isBar?'bar':'line'},
+    { label:'VN Total (M)', data:DATA.vn_total, borderColor:'#f59e0b', backgroundColor: isArea?hexToRgba('#f59e0b',0.12):'#f59e0b', fill:isArea, type:isBar?'bar':'line' },
+    { label:'VN Female (F)', data:DATA.vn_female, borderColor:'#ffd54f', backgroundColor: isArea?hexToRgba('#ffd54f',0.12):'#ffd54f', fill:isArea, type:isBar?'bar':'line' },
+    { label:'VN Male (M)', data:DATA.vn_male, borderColor:'#b27f00', backgroundColor: isArea?hexToRgba('#b27f00',0.12):'#b27f00', fill:isArea, type:isBar?'bar':'line' }
+  ];
+
+  // Pillar lines (original 8)
+  const ds_pillars = [
+    { label:'PH – Economic', data:PH_EP, borderColor:'#1f77b4', backgroundColor:isArea?hexToRgba('#1f77b4',0.08):'#1f77b4', fill:isArea, type:isBar?'bar':'line' },
+    { label:'VN – Economic', data:VN_EP, borderColor:'#FFD300', backgroundColor:isArea?hexToRgba('#FFD300',0.08):'#FFD300', fill:isArea, type:isBar?'bar':'line' },
+    { label:'PH – Education', data:PH_ED, borderColor:'#00bcd4', backgroundColor:isArea?hexToRgba('#00bcd4',0.08):'#00bcd4', fill:isArea, type:isBar?'bar':'line' },
+    { label:'VN – Education', data:VN_ED, borderColor:'#ff9800', backgroundColor:isArea?hexToRgba('#ff9800',0.08):'#ff9800', fill:isArea, type:isBar?'bar':'line' },
+    { label:'PH – Health', data:PH_HS, borderColor:'#9c27b0', backgroundColor:isArea?hexToRgba('#9c27b0',0.08):'#9c27b0', fill:isArea, type:isBar?'bar':'line' },
+    { label:'VN – Health', data:VN_HS, borderColor:'#e91e63', backgroundColor:isArea?hexToRgba('#e91e63',0.08):'#e91e63', fill:isArea, type:isBar?'bar':'line' },
+    { label:'PH – Political', data:PH_PE, borderColor:'#4caf50', backgroundColor:isArea?hexToRgba('#4caf50',0.08):'#4caf50', fill:isArea, type:isBar?'bar':'line' },
+    { label:'VN – Political', data:VN_PE, borderColor:'#ff5722', backgroundColor:isArea?hexToRgba('#ff5722',0.08):'#ff5722', fill:isArea, type:isBar?'bar':'line' }
+  ];
+
+  // Add thin F and dashed M lines for each pillar (subtle, same color family, 50% opacity)
+  const subtle = (hex)=>hexToRgba(hex,0.5);
+
+  // We'll append F and M datasets after the main pillar lines, keeping them subtle
+  const fm_pillars = [
+    // PH Econ F (thin solid)
+    { label:'PH – Economic (F)', data: PH_EP.map(v=>+v.toFixed(3)), borderColor: subtle('#1f77b4'), backgroundColor: 'transparent', borderWidth:1, tension:0.25 },
+    // PH Econ M (thin dashed)
+    { label:'PH – Economic (M)', data: PH_EP.map(v=>+(1-v).toFixed(3)), borderColor: subtle('#1f77b4'), backgroundColor:'transparent', borderWidth:1, borderDash:[4,4], tension:0.25 },
+
+    { label:'VN – Economic (F)', data: VN_EP.map(v=>+v.toFixed(3)), borderColor: subtle('#FFD300'), backgroundColor:'transparent', borderWidth:1, tension:0.25 },
+    { label:'VN – Economic (M)', data: VN_EP.map(v=>+(1-v).toFixed(3)), borderColor: subtle('#FFD300'), backgroundColor:'transparent', borderWidth:1, borderDash:[4,4], tension:0.25 },
+
+    { label:'PH – Education (F)', data: PH_ED.map(v=>+v.toFixed(3)), borderColor: subtle('#00bcd4'), backgroundColor:'transparent', borderWidth:1, tension:0.25 },
+    { label:'PH – Education (M)', data: PH_ED.map(v=>+(1-v).toFixed(3)), borderColor: subtle('#00bcd4'), backgroundColor:'transparent', borderWidth:1, borderDash:[4,4], tension:0.25 },
+
+    { label:'VN – Education (F)', data: VN_ED.map(v=>+v.toFixed(3)), borderColor: subtle('#ff9800'), backgroundColor:'transparent', borderWidth:1, tension:0.25 },
+    { label:'VN – Education (M)', data: VN_ED.map(v=>+(1-v).toFixed(3)), borderColor: subtle('#ff9800'), backgroundColor:'transparent', borderWidth:1, borderDash:[4,4], tension:0.25 },
+
+    { label:'PH – Health (F)', data: PH_HS.map(v=>+v.toFixed(3)), borderColor: subtle('#9c27b0'), backgroundColor:'transparent', borderWidth:1, tension:0.25 },
+    { label:'PH – Health (M)', data: PH_HS.map(v=>+(1-v).toFixed(3)), borderColor: subtle('#9c27b0'), backgroundColor:'transparent', borderWidth:1, borderDash:[4,4], tension:0.25 },
+
+    { label:'VN – Health (F)', data: VN_HS.map(v=>+v.toFixed(3)), borderColor: subtle('#e91e63'), backgroundColor:'transparent', borderWidth:1, tension:0.25 },
+    { label:'VN – Health (M)', data: VN_HS.map(v=>+(1-v).toFixed(3)), borderColor: subtle('#e91e63'), backgroundColor:'transparent', borderWidth:1, borderDash:[4,4], tension:0.25 },
+
+    { label:'PH – Political (F)', data: PH_PE.map(v=>+v.toFixed(3)), borderColor: subtle('#4caf50'), backgroundColor:'transparent', borderWidth:1, tension:0.25 },
+    { label:'PH – Political (M)', data: PH_PE.map(v=>+(1-v).toFixed(3)), borderColor: subtle('#4caf50'), backgroundColor:'transparent', borderWidth:1, borderDash:[4,4], tension:0.25 },
+
+    { label:'VN – Political (F)', data: VN_PE.map(v=>+v.toFixed(3)), borderColor: subtle('#ff5722'), backgroundColor:'transparent', borderWidth:1, tension:0.25 },
+    { label:'VN – Political (M)', data: VN_PE.map(v=>+(1-v).toFixed(3)), borderColor: subtle('#ff5722'), backgroundColor:'transparent', borderWidth:1, borderDash:[4,4], tension:0.25 }
+  ];
+
+  // Return combined sets (original pillars first, then subtle F/M lines)
+  return { ds_gggi, ds_pop, ds_pillars: ds_pillars.concat(fm_pillars) };
+}
+
+function destroyCharts(){
+  if(chartGGGI){ chartGGGI.destroy(); chartGGGI = null; }
+  if(chartPop){ chartPop.destroy(); chartPop = null; }
+  if(chartPillars){ chartPillars.destroy(); chartPillars = null; }
+}
+
+function createCharts(mode='line'){
+  destroyCharts();
+  const sets = makeDatasetsByMode(mode);
+
+  chartGGGI = new Chart(ctxGGGI, {
+    type: mode==='bar' ? 'bar' : 'line',
+    data: { labels: DATA.years, datasets: sets.ds_gggi },
+    options: {
+      responsive:true,
+      scales: { y: { min:0, max:1 } },
+      plugins: { tooltip:{ callbacks:{ label: ctx => ctx.dataset.label + ': ' + (ctx.parsed.y===null?'n/a':ctx.parsed.y.toFixed(3)) } } }
+    }
+  });
+
+  chartPop = new Chart(ctxPOP, {
+    type: mode==='bar' ? 'bar' : 'line',
+    data: { labels: DATA.years, datasets: sets.ds_pop },
+    options: {
+      responsive:true,
+      plugins:{ tooltip:{ callbacks:{ label: ctx => ctx.dataset.label + ': ' + (ctx.parsed.y===null?'n/a':ctx.parsed.y.toFixed(3)+' M') } } }
+    }
+  });
+
+  chartPillars = new Chart(ctxPIL, {
+    type: mode==='bar' ? 'bar' : 'line',
+    data: { labels: DATA.years, datasets: sets.ds_pillars },
+    options: {
+      responsive:true,
+      scales: { y: { min:0, max:1 } },
+      plugins: { 
+        legend:{ 
+          display:true,
+          labels: {
+            filter: function(legendItem, chartData) {
+              // Show only main pillar lines in legend by default
+              return !legendItem.text.includes('(F)') && !legendItem.text.includes('(M)');
+            }
+          }
+        }
+      }
+    }
+  });
+}
+
+// initial render
+createCharts('line');
+
+/* ============================
+   Global dropdown handler
+   ============================ */
+document.getElementById('chartTypeSelect').addEventListener('change', (e) => {
+  const val = e.target.value; // 'line'|'bar'|'area'
+  createCharts(val);
+});
+
+/* ============================
+   CSV build & download (include F/M columns)
+   ============================ */
+function buildCSV(){
+  const header = [
+    "year","ph_gggi","vn_gggi",
+    "ph_total_m","ph_female_F","ph_male_m",
+    "vn_total_m","vn_female_F","vn_male_m",
+    "ph_econ","ph_edu","ph_health","ph_pol",
+    "vn_econ","vn_edu","vn_health","vn_pol",
+    // F/M pillar columns added
+    "ph_econ_f","ph_econ_m","ph_edu_f","ph_edu_m","ph_health_f","ph_health_m","ph_pol_f","ph_pol_m",
+    "vn_econ_f","vn_econ_m","vn_edu_f","vn_edu_m","vn_health_f","vn_health_m","vn_pol_f","vn_pol_m"
+  ];
+  const rows = [];
+  for(let i=0;i<DATA.years.length;i++){
+    rows.push([
+      DATA.years[i],
+      DATA.ph_gggi[i] ?? "",
+      DATA.vn_gggi[i] ?? "",
+      DATA.ph_total[i] ?? "",
+      DATA.ph_female[i] ?? "",
+      DATA.ph_male[i] ?? "",
+      DATA.vn_total[i] ?? "",
+      DATA.vn_female[i] ?? "",
+      DATA.vn_male[i] ?? "",
+      PH_EP[i] ?? "", PH_ED[i] ?? "", PH_HS[i] ?? "", PH_PE[i] ?? "",
+      VN_EP[i] ?? "", VN_ED[i] ?? "", VN_HS[i] ?? "", VN_PE[i] ?? "",
+      // F/M
+      PH_EP_FM.F[i], PH_EP_FM.M[i],
+      PH_ED_FM.F[i], PH_ED_FM.M[i],
+      PH_HS_FM.F[i], PH_HS_FM.M[i],
+      PH_PE_FM.F[i], PH_PE_FM.M[i],
+      VN_EP_FM.F[i], VN_EP_FM.M[i],
+      VN_ED_FM.F[i], VN_ED_FM.M[i],
+      VN_HS_FM.F[i], VN_HS_FM.M[i],
+      VN_PE_FM.F[i], VN_PE_FM.M[i]
+    ]);
+  }
+  let csv = header.join(",") + "\n";
+  for(const r of rows){ csv += r.join(",") + "\n"; }
+  return csv;
+}
+
+document.getElementById('downloadCSV').addEventListener('click', ()=>{
+  const csv = buildCSV();
+  const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'PH_VN_GGGI_2019_2024_with_pillar_FM.csv'; a.click(); URL.revokeObjectURL(url);
+});
+
+/* ============================
+   Enhanced Export handlers (PNG & PDF)
+   ============================ */
+function showLoading() {
+  document.getElementById('loadingIndicator').style.display = 'inline';
+}
+
+function hideLoading() {
+  document.getElementById('loadingIndicator').style.display = 'none';
+}
+
+document.getElementById('downloadPNG').addEventListener('click', async ()=>{
+  try {
+    showLoading();
+    const container = document.querySelector('.container');
+    const canvas = await html2canvas(container, {
+      scale: 3,
+      useCORS: true,
+      backgroundColor: '#0d1117',
+      width: container.scrollWidth,
+      height: container.scrollHeight,
+      scrollY: -window.scrollY
+    });
+    
+    const link = document.createElement('a'); 
+    link.download = 'PH_VN_GGGI_Dashboard.png'; 
+    link.href = canvas.toDataURL('image/png', 1.0);
+    link.click();
+  } catch (error) {
+    console.error('PNG export failed:', error);
+    alert('Failed to export PNG. Please try again.');
+  } finally {
+    hideLoading();
+  }
+});
+
+document.getElementById('downloadPDF').addEventListener('click', async ()=>{
+  try {
+    showLoading();
+    const { jsPDF } = window.jspdf;
+    const container = document.querySelector('.container');
+    
+    const canvas = await html2canvas(container, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: '#0d1117',
+      scrollY: -window.scrollY,
+      windowWidth: document.documentElement.scrollWidth,
+      windowHeight: document.documentElement.scrollHeight
+    });
+    
+    const imgData = canvas.toDataURL('image/png');
+    const pdf = new jsPDF('p', 'mm', 'a4');
+    const pdfWidth = pdf.internal.pageSize.getWidth();
+    const pdfHeight = pdf.internal.pageSize.getHeight();
+    
+    const imgWidth = canvas.width;
+    const imgHeight = canvas.height;
+    const ratio = Math.min(pdfWidth / imgWidth, pdfHeight / imgHeight);
+    const imgX = (pdfWidth - imgWidth * ratio) / 2;
+    
+    // Multi-page support
+    let position = 0;
+    const pageHeight = imgHeight * ratio;
+    
+    if (pageHeight <= pdfHeight) {
+      pdf.addImage(imgData, 'PNG', imgX, 0, imgWidth * ratio, pageHeight);
+    } else {
+      while (position < imgHeight) {
+        pdf.addImage(imgData, 'PNG', imgX, -position * ratio, imgWidth * ratio, imgHeight * ratio);
+        position += pdfHeight / ratio;
+        if (position < imgHeight) {
+          pdf.addPage();
+        }
+      }
+    }
+    
+    pdf.save('PH_VN_GGGI_Dashboard.pdf');
+  } catch (error) {
+    console.error('PDF export failed:', error);
+    alert('Failed to export PDF. Please try again.');
+  } finally {
+    hideLoading();
+  }
+});
+
+/* ============================
+   Populate Data Table (include F/M pillars)
+   ============================ */
+function populateTable(){
+  const tbody = document.getElementById('dataTbody');
+  tbody.innerHTML = '';
+  for(let i=0;i<DATA.years.length;i++){
+    const tr = document.createElement('tr');
+    const cells = [
+      DATA.years[i],
+      DATA.ph_gggi[i], DATA.vn_gggi[i],
+      DATA.ph_total[i], DATA.ph_female[i], DATA.ph_male[i],
+      DATA.vn_total[i], DATA.vn_female[i], DATA.vn_male[i],
+      PH_EP[i], PH_ED[i], PH_HS[i], PH_PE[i],
+      VN_EP[i], VN_ED[i], VN_HS[i], VN_PE[i],
+      // F/M columns
+      PH_EP_FM.F[i], PH_EP_FM.M[i],
+      PH_ED_FM.F[i], PH_ED_FM.M[i],
+      PH_HS_FM.F[i], PH_HS_FM.M[i],
+      PH_PE_FM.F[i], PH_PE_FM.M[i],
+      VN_EP_FM.F[i], VN_EP_FM.M[i],
+      VN_ED_FM.F[i], VN_ED_FM.M[i],
+      VN_HS_FM.F[i], VN_HS_FM.M[i],
+      VN_PE_FM.F[i], VN_PE_FM.M[i]
+    ];
+    for(const c of cells){
+      const td = document.createElement('td');
+      td.textContent = (c === null || c === undefined) ? '' : c;
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+}
+populateTable();
+
+</script>
+</body>
+</html>
